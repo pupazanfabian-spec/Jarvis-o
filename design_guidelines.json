@@ -1,0 +1,87 @@
+{
+  "project": "Axon AI Web",
+  "theme": "dark",
+  "archetype": "7 (Electric & Neon - Cyber Aesthetic)",
+  "language": "Romanian",
+  "file_type": "js",
+  "colors": {
+    "background": "#050505",
+    "surface": "#111111",
+    "surface_glass": "rgba(17, 17, 17, 0.6)",
+    "border": "rgba(255, 255, 255, 0.1)",
+    "primary": "#0055FF",
+    "primary_hover": "#0044CC",
+    "secondary": "#FF0055",
+    "tertiary": "#FFE600",
+    "text_primary": "#FFFFFF",
+    "text_secondary": "#A1A1AA",
+    "text_muted": "#71717A",
+    "error": "#FF0055",
+    "success": "#00FF66"
+  },
+  "typography": {
+    "setup": "Import via Google Fonts in index.html and configure in tailwind.config.js",
+    "headings": {
+      "font_family": "'Outfit', sans-serif",
+      "classes": "font-outfit tracking-tight"
+    },
+    "body": {
+      "font_family": "'Manrope', sans-serif",
+      "classes": "font-manrope"
+    },
+    "mono": {
+      "font_family": "'JetBrains Mono', monospace",
+      "classes": "font-mono"
+    }
+  },
+  "layout": {
+    "strategy": "Sidebar (history) + Main Chat View (like ChatGPT)",
+    "sidebar": "w-[260px] md:w-[280px] bg-[#050505] border-r border-white/10 flex flex-col h-screen",
+    "chat_area": "flex-1 flex flex-col h-screen relative bg-[#050505]",
+    "input_area": "absolute bottom-0 w-full bg-gradient-to-t from-[#050505] via-[#050505]/80 to-transparent pt-6 pb-8 px-4",
+    "container_max_width": "max-w-3xl mx-auto w-full"
+  },
+  "components": {
+    "buttons": "Shadcn Button modified: bg-[#0055FF] hover:bg-[#0044CC] text-white rounded-md transition-all shadow-[0_0_15px_rgba(0,85,255,0.2)]",
+    "inputs": "bg-[#111111] border border-white/10 text-white focus:ring-2 focus:ring-[#0055FF] rounded-lg px-4 py-2",
+    "chat_bubble_user": "bg-white/10 backdrop-blur-md border border-white/5 rounded-2xl rounded-tr-sm p-4 text-white ml-auto max-w-[80%]",
+    "chat_bubble_ai": "bg-transparent p-4 text-white max-w-[100%] flex gap-4 items-start",
+    "avatar_ai": "w-8 h-8 rounded-full shadow-[0_0_10px_rgba(0,85,255,0.6)] object-cover flex-shrink-0",
+    "avatar_user": "w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-bold text-sm flex-shrink-0",
+    "modal_dialog": "Shadcn Dialog: bg-[#0A0A0A] border border-white/10 backdrop-blur-2xl text-white rounded-xl shadow-2xl",
+    "chat_input_container": "bg-[#111111]/80 backdrop-blur-xl border border-white/10 rounded-2xl shadow-[0_0_30px_rgba(0,85,255,0.05)] flex items-end p-2"
+  },
+  "motion": {
+    "library": "framer-motion",
+    "message_enter": "initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}",
+    "typing_indicator": "Three dots pulsing sequentially with a glowing text-shadow."
+  },
+  "media": {
+    "images": [
+      {
+        "category": "axon_avatar",
+        "url": "https://images.unsplash.com/photo-1750096319146-6310519b5af2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzJ8MHwxfHNlYXJjaHwxfHxyb2JvdCUyMGV5ZSUyMGdsb3dpbmd8ZW58MHx8fHwxNzc2MTk0MTM1fDA&ixlib=rb-4.1.0&q=85",
+        "description": "AI avatar icon for Axon. Use next to AI chat messages."
+      },
+      {
+        "category": "background_ambient",
+        "url": "https://images.unsplash.com/photo-1639323251610-d8218455e596?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2ODl8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMG5lb24lMjBsaWdodHMlMjBkYXJrfGVufDB8fHx8MTc3NjE5NDEzNXww&ixlib=rb-4.1.0&q=85",
+        "description": "Ambient neon background for empty states or welcome screen. Use with opacity-10 and mix-blend-screen."
+      }
+    ]
+  },
+  "accessibility_and_testing": {
+    "test_attributes": "MUST include data-testid on EVERY interactive element (buttons, inputs, toggles, form submissions)."
+  },
+  "instructions_to_main_agent": [
+    "Build the application using pure React and Javascript (.jsx/.js files). Do not use Typescript.",
+    "Implement the Chat Interface using Tailwind CSS. The app should have a Sidebar (for history) and a Main Chat Area.",
+    "Integrate the Gemini API for chat. Provide a Settings Modal where the user can input their API Key.",
+    "Store the API Key and Chat History securely in localStorage.",
+    "The primary language of the app MUST be Romanian. All hardcoded text, placeholders, tooltips, and default AI prompts must be in Romanian.",
+    "Example greeting: 'Salut! Sunt Axon, asistentul tău virtual cu inteligență artificială. Cu ce te pot ajuta astăzi?'",
+    "Add 'Outfit' (headings), 'Manrope' (body), and 'JetBrains Mono' (code) from Google Fonts to your index.html and update tailwind.config.js.",
+    "Use the provided image URLs strictly. The 'axon_avatar' image should be used next to AI messages.",
+    "Apply 'data-testid' to all key elements. Examples: 'chat-input', 'send-message-btn', 'settings-btn', 'api-key-input', 'save-api-key-btn', 'chat-history-list', 'new-chat-btn'."
+  ]
+}
