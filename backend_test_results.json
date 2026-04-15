@@ -1,0 +1,48 @@
+{
+  "total_tests": 5,
+  "passed_tests": 4,
+  "failed_tests": 1,
+  "success_rate": 80.0,
+  "test_details": [
+    {
+      "test_name": "Health Check",
+      "success": true,
+      "details": "Service: Axon AI Web",
+      "expected_status": 200,
+      "actual_status": 200,
+      "timestamp": "2026-04-15T19:27:44.341838"
+    },
+    {
+      "test_name": "API Key Validation (Valid)",
+      "success": true,
+      "details": "Model: gemini-2.5-flash",
+      "expected_status": 200,
+      "actual_status": 200,
+      "timestamp": "2026-04-15T19:27:45.674150"
+    },
+    {
+      "test_name": "API Key Validation (Invalid)",
+      "success": true,
+      "details": "Error: Nu s-a putut valida cheia. Verific\u0103 conexiunea.",
+      "expected_status": 200,
+      "actual_status": 200,
+      "timestamp": "2026-04-15T19:27:46.275632"
+    },
+    {
+      "test_name": "Chat Endpoint",
+      "success": true,
+      "details": "Model: gemini-2.5-flash, Response length: 10",
+      "expected_status": 200,
+      "actual_status": 200,
+      "timestamp": "2026-04-15T19:27:47.134146"
+    },
+    {
+      "test_name": "Chat Invalid Key",
+      "success": false,
+      "details": "Should reject invalid key",
+      "expected_status": "400/401",
+      "actual_status": 503,
+      "timestamp": "2026-04-15T19:27:47.526225"
+    }
+  ]
+}
