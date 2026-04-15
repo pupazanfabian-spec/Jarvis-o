@@ -101,9 +101,9 @@ async def chat(request: ChatRequest):
                 if any(x in error_msg.lower() for x in ["not found", "404", "deprecated", "quota"]):
                     continue
                     
-                # Non-skippable error
-                if "API_KEY_INVALID" in error_msg:
-                    raise HTTPException(status_code=401, detail="Cheie API invalidă")
+                # Non-skippable error - invalid key
+                if "API_KEY_INVALID" in error_msg or resp.status_code == 400:
+                    raise HTTPException(status_code=401, detail="Cheie API invalidă. Verifică cheia din setări.")
                     
             except httpx.TimeoutException:
                 continue

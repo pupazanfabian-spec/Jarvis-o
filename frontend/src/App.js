@@ -125,7 +125,12 @@ function App() {
         setKeyStatus({ testing: false, valid: true, error: '' });
         setApiKey(tempApiKey);
         localStorage.setItem('axon_api_key', tempApiKey);
-        setTimeout(() => setShowSettings(false), 800);
+        // Close modal after short delay
+        const timer = setTimeout(() => {
+          setShowSettings(false);
+          setKeyStatus({ testing: false, valid: null, error: '' });
+        }, 600);
+        return () => clearTimeout(timer);
       } else {
         setKeyStatus({ testing: false, valid: false, error: response.data.error });
       }
@@ -205,7 +210,7 @@ function App() {
 
         <div className="p-3 border-t border-white/10">
           <button
-            onClick={() => { setTempApiKey(apiKey); setShowSettings(true); }}
+            onClick={() => { setTempApiKey(apiKey); setShowSettings(true); setSidebarOpen(false); }}
             data-testid="settings-btn"
             className="w-full flex items-center gap-3 px-4 py-3 hover:bg-white/5 rounded-lg transition-all text-[#c0c0d0] text-base"
           >
@@ -319,7 +324,11 @@ function App() {
 
       {/* Settings Modal */}
       {showSettings && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4" data-testid="settings-modal">
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          data-testid="settings-modal"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}
+        >
           <div className="bg-[#111118] border border-white/15 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between p-5 border-b border-white/10">
               <h2 className="font-outfit font-bold text-xl text-white">Setări</h2>
