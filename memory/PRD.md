@@ -1,39 +1,38 @@
 # Axon AI Web - PRD
 
 ## Problem Statement
-User had 3 GitHub repos (axon-ai, Ai.fabian, Jarvis-) with AI assistant apps. Wanted to merge best features into one working app. Axon AI (React Native/Expo) was most complete but API keys weren't working. User then requested a web version instead of mobile.
+User had 4 GitHub repos (axon-ai, jarvis-ai, Ai.fabian, Jarvis-) with AI assistant apps. Wanted to merge best features into one working web app. Also wanted it downloadable (PWA) and supporting multiple AI providers.
 
 ## Architecture
 - **Backend**: FastAPI (Python) on port 8001
-- **Frontend**: React + Tailwind CSS on port 3000
-- **AI Provider**: Google Gemini API (2.5 Flash / 2.0 Flash)
+- **Frontend**: React + Tailwind CSS on port 3000 (PWA)
+- **AI Providers**: Google Gemini + OpenAI (auto-detect key type)
 - **Storage**: localStorage for API keys and chat history
-- **No database required** - all data client-side
+- **PWA**: manifest.json + service worker for install
 
 ## Core Requirements
-1. Chat with Gemini AI in Romanian
-2. API key configuration and validation
-3. Conversation history with multiple chats
-4. Mobile-responsive dark theme
-5. Clear, readable text on all devices
+1. Chat with multiple AI providers (Gemini, OpenAI)
+2. Auto-detect API key type from prefix
+3. Downloadable as app (PWA)
+4. Conversation history with multiple chats
+5. Mobile-responsive dark theme with clear text
+6. Romanian language UI
 
 ## What's Been Implemented (Apr 14-15, 2026)
-- [x] Backend: /api/health, /api/chat, /api/test-key endpoints
+- [x] Backend: /api/health, /api/chat (multi-provider), /api/test-key, /api/detect-key
 - [x] Frontend: Full chat UI with sidebar, settings modal
-- [x] Gemini integration with model fallback chain
+- [x] Multi-provider: Gemini + OpenAI with auto-fallback
+- [x] Auto key detection (AIzaSy=Gemini, sk-=OpenAI)
+- [x] PWA: manifest.json, service worker, install prompt
 - [x] Mobile-responsive layout with proper text contrast
-- [x] API key validation and secure storage
 - [x] Multiple conversation management
-- [x] Fixed: Modal overlay blocking on mobile
-- [x] Fixed: Sidebar closing after settings on mobile
-- [x] Also fixed original mobile app (axon-ai) Gemini models
+- [x] Fixed axon-ai + jarvis-ai repos: Gemini models updated to 2.5/2.0
+- [x] Provider badge under AI responses
 
-## User's Gemini Key
-AIzaSyAf5qOM-HT5RfRFlSzDWb2Qqc0lCTz2NTM (valid, tested)
-
-## Backlog / Future
-- P0: N/A (core complete)
-- P1: Message search, export conversations
-- P2: Streaming responses, code syntax highlighting
+## Backlog
+- P1: Streaming responses (text appears character by character)
+- P1: Code syntax highlighting with copy button
 - P2: Voice input/output
+- P2: Export/share conversations
+- P3: Knowledge base (270+ Romanian topics from mobile app)
 - P3: Document upload and analysis

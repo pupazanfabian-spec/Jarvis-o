@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Settings, Send, Plus, MessageSquare, Trash2, X, Check, Loader2, Menu, ChevronLeft } from 'lucide-react';
+import { Settings, Send, Plus, MessageSquare, Trash2, X, Check, Loader2, Menu, Key, Zap, MessageCircle, Download, AlertCircle } from 'lucide-react';
 import axios from 'axios';
 import './App.css';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const AXON_AVATAR = "https://images.unsplash.com/photo-1750096319146-6310519b5af2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzJ8MHwxfHNlYXJjaHwxfHxyb2JvdCUyMGV5ZSUyMGdsb3dpbmd8ZW58MHx8fHwxNzc2MTk0MTM1fDA&ixlib=rb-4.1.0&q=85&w=64&h=64";
 
-const WELCOME_MESSAGE = {
+const WELCOME_MSG = {
   role: 'assistant',
   content: `Salut! Sunt **Axon** — asistentul tău AI personal.
 
@@ -17,126 +17,148 @@ const WELCOME_MESSAGE = {
 - Analizez și rezum informații
 - Ofer sfaturi și recomandări
 
-Pentru a începe, **configurează cheia API Gemini** din setări (butonul din stânga jos).
+**Configurează cheile API** din Setări pentru a începe. Suport:
+- **Gemini** (gratuit) — chei AIzaSy...
+- **OpenAI** — chei sk-...
 
-Cu ce te pot ajuta astăzi?`
+Poți adăuga mai multe chei — Axon le detectează automat!`
 };
 
+// --- Helpers ---
+function detectKeyType(key) {
+  const k = key.trim();
+  if (k.startsWith('AIzaSy')) return { provider: 'gemini', label: 'Gemini', icon: 'zap' };
+  if (k.startsWith('sk-')) return { provider: 'openai', label: 'OpenAI', icon: 'message-circle' };
+  return { provider: 'unknown', label: 'Necunoscut', icon: 'key' };
+}
+
+function loadKeys() {
+  try { return JSON.parse(localStorage.getItem('axon_keys') || '{}'); }
+  catch { return {}; }
+}
+function saveKeys(keys) { localStorage.setItem('axon_keys', JSON.stringify(keys)); }
+
+// --- App ---
 function App() {
   const [chats, setChats] = useState(() => {
-    const saved = localStorage.getItem('axon_chats');
-    return saved ? JSON.parse(saved) : [{ id: Date.now(), title: 'Conversație nouă', messages: [WELCOME_MESSAGE] }];
+    try { const s = localStorage.getItem('axon_chats'); return s ? JSON.parse(s) : [{ id: Date.now(), title: 'Conversatie noua', messages: [WELCOME_MSG] }]; }
+    catch { return [{ id: Date.now(), title: 'Conversatie noua', messages: [WELCOME_MSG] }]; }
   });
   const [activeChatId, setActiveChatId] = useState(() => {
-    const saved = localStorage.getItem('axon_active_chat');
-    return saved ? parseInt(saved) : chats[0]?.id;
+    const s = localStorage.getItem('axon_active_chat');
+    return s ? parseInt(s) : chats[0]?.id;
   });
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('axon_api_key') || '');
-  const [tempApiKey, setTempApiKey] = useState('');
-  const [keyStatus, setKeyStatus] = useState({ testing: false, valid: null, error: '' });
+  const [keys, setKeys] = useState(loadKeys);
+  const [newKeyInput, setNewKeyInput] = useState('');
+  const [keyTestStatus, setKeyTestStatus] = useState({ testing: false, msg: '', ok: null });
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
   const activeChat = chats.find(c => c.id === activeChatId) || chats[0];
+  const hasAnyKey = !!(keys.gemini || keys.openai);
 
-  useEffect(() => {
-    localStorage.setItem('axon_chats', JSON.stringify(chats));
-  }, [chats]);
+  useEffect(() => { localStorage.setItem('axon_chats', JSON.stringify(chats)); }, [chats]);
+  useEffect(() => { localStorage.setItem('axon_active_chat', activeChatId?.toString() || ''); }, [activeChatId]);
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [activeChat?.messages]);
+  useEffect(() => { if (!isLoading) inputRef.current?.focus(); }, [isLoading, activeChatId]);
 
+  // PWA install prompt
   useEffect(() => {
-    localStorage.setItem('axon_active_chat', activeChatId?.toString() || '');
-  }, [activeChatId]);
+    const handler = (e) => { e.preventDefault(); setInstallPrompt(e); };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeChat?.messages]);
-
-  useEffect(() => {
-    if (!isLoading) inputRef.current?.focus();
-  }, [isLoading, activeChatId]);
+  const installApp = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
 
   const createNewChat = () => {
-    const newChat = { id: Date.now(), title: 'Conversație nouă', messages: [WELCOME_MESSAGE] };
-    setChats(prev => [newChat, ...prev]);
-    setActiveChatId(newChat.id);
+    const nc = { id: Date.now(), title: 'Conversatie noua', messages: [WELCOME_MSG] };
+    setChats(prev => [nc, ...prev]);
+    setActiveChatId(nc.id);
     setSidebarOpen(false);
   };
 
   const deleteChat = (id) => {
     if (chats.length === 1) createNewChat();
     setChats(prev => prev.filter(c => c.id !== id));
-    if (activeChatId === id) {
-      const remaining = chats.filter(c => c.id !== id);
-      setActiveChatId(remaining[0]?.id || Date.now());
-    }
-  };
-
-  const updateChatTitle = (chatId, firstMessage) => {
-    const title = firstMessage.slice(0, 30) + (firstMessage.length > 30 ? '...' : '');
-    setChats(prev => prev.map(c => c.id === chatId ? { ...c, title } : c));
+    if (activeChatId === id) setActiveChatId(chats.filter(c => c.id !== id)[0]?.id || Date.now());
   };
 
   const sendMessage = async () => {
     if (!input.trim() || isLoading) return;
-    if (!apiKey) { setShowSettings(true); return; }
+    if (!hasAnyKey) { setShowSettings(true); return; }
 
-    const userMessage = { role: 'user', content: input.trim() };
-    const isFirstUserMessage = !activeChat.messages.some(m => m.role === 'user');
+    const userMsg = { role: 'user', content: input.trim() };
+    const isFirst = !activeChat.messages.some(m => m.role === 'user');
 
-    setChats(prev => prev.map(c =>
-      c.id === activeChatId ? { ...c, messages: [...c.messages, userMessage] } : c
-    ));
-
-    if (isFirstUserMessage) updateChatTitle(activeChatId, input.trim());
+    setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...c.messages, userMsg] } : c));
+    if (isFirst) {
+      const title = input.trim().slice(0, 30) + (input.trim().length > 30 ? '...' : '');
+      setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, title } : c));
+    }
 
     setInput('');
     setIsLoading(true);
 
     try {
-      const response = await axios.post(`${BACKEND_URL}/api/chat`, {
-        message: userMessage.content,
-        history: activeChat.messages.filter(m => m.role !== 'assistant' || !m.content.includes('Salut! Sunt **Axon**')),
-        api_key: apiKey
+      const resp = await axios.post(`${BACKEND_URL}/api/chat`, {
+        message: userMsg.content,
+        history: activeChat.messages.filter(m => !(m.role === 'assistant' && m.content.includes('Salut! Sunt **Axon**'))),
+        gemini_key: keys.gemini || null,
+        openai_key: keys.openai || null,
+        provider: "auto"
       });
-      const assistantMessage = { role: 'assistant', content: response.data.response };
-      setChats(prev => prev.map(c =>
-        c.id === activeChatId ? { ...c, messages: [...c.messages, assistantMessage] } : c
-      ));
-    } catch (error) {
-      const errorMsg = error.response?.data?.detail || 'Eroare de conexiune.';
-      setChats(prev => prev.map(c =>
-        c.id === activeChatId ? { ...c, messages: [...c.messages, { role: 'assistant', content: `Eroare: ${errorMsg}` }] } : c
-      ));
+      const aiMsg = { role: 'assistant', content: resp.data.response, provider: resp.data.provider, model: resp.data.model };
+      setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...c.messages, aiMsg] } : c));
+    } catch (err) {
+      const errMsg = err.response?.data?.detail || 'Eroare de conexiune.';
+      setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...c.messages, { role: 'assistant', content: `Eroare: ${errMsg}` }] } : c));
     } finally {
       setIsLoading(false);
     }
   };
 
-  const testApiKey = async () => {
-    if (!tempApiKey.trim()) return;
-    setKeyStatus({ testing: true, valid: null, error: '' });
+  const addKey = async () => {
+    const key = newKeyInput.trim();
+    if (!key) return;
+    const detected = detectKeyType(key);
+    if (detected.provider === 'unknown') {
+      setKeyTestStatus({ testing: false, msg: 'Cheie necunoscuta. Suportam Gemini (AIzaSy...) si OpenAI (sk-...)', ok: false });
+      return;
+    }
+
+    setKeyTestStatus({ testing: true, msg: `Se verifica cheia ${detected.label}...`, ok: null });
     try {
-      const response = await axios.post(`${BACKEND_URL}/api/test-key`, { api_key: tempApiKey });
-      if (response.data.valid) {
-        setKeyStatus({ testing: false, valid: true, error: '' });
-        setApiKey(tempApiKey);
-        localStorage.setItem('axon_api_key', tempApiKey);
-        // Close modal after short delay
-        const timer = setTimeout(() => {
-          setShowSettings(false);
-          setKeyStatus({ testing: false, valid: null, error: '' });
-        }, 600);
-        return () => clearTimeout(timer);
+      const resp = await axios.post(`${BACKEND_URL}/api/test-key`, { key, provider: detected.provider });
+      if (resp.data.valid) {
+        const newKeys = { ...keys, [detected.provider]: key };
+        setKeys(newKeys);
+        saveKeys(newKeys);
+        setNewKeyInput('');
+        setKeyTestStatus({ testing: false, msg: `${detected.label} activat! (${resp.data.model})`, ok: true });
       } else {
-        setKeyStatus({ testing: false, valid: false, error: response.data.error });
+        setKeyTestStatus({ testing: false, msg: resp.data.error, ok: false });
       }
     } catch {
-      setKeyStatus({ testing: false, valid: false, error: 'Eroare de conexiune' });
+      setKeyTestStatus({ testing: false, msg: 'Eroare de conexiune', ok: false });
     }
+  };
+
+  const removeKey = (provider) => {
+    const newKeys = { ...keys };
+    delete newKeys[provider];
+    setKeys(newKeys);
+    saveKeys(newKeys);
   };
 
   const handleKeyPress = (e) => {
@@ -158,121 +180,94 @@ function App() {
     return <div className="markdown-content" dangerouslySetInnerHTML={{ __html: html }} />;
   };
 
+  const ProviderIcon = ({ provider }) => {
+    if (provider === 'gemini') return <Zap size={12} className="text-[#4285f4]" />;
+    if (provider === 'openai') return <MessageCircle size={12} className="text-[#10a37f]" />;
+    return null;
+  };
+
   return (
     <div className="flex h-screen bg-[#0a0a0a]" data-testid="app-container">
-
-      {/* Sidebar overlay for mobile */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/60 z-30 md:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+      {sidebarOpen && <div className="fixed inset-0 bg-black/60 z-30 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
       {/* Sidebar */}
-      <div className={`
-        fixed md:relative z-40 h-screen bg-[#0a0a0a] border-r border-white/10 flex flex-col
-        transition-transform duration-300 w-[280px]
-        ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
-      `}>
+      <div className={`fixed md:relative z-40 h-screen bg-[#0a0a0a] border-r border-white/10 flex flex-col transition-transform duration-300 w-[280px] ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
         <div className="p-3 border-b border-white/10">
-          <button
-            onClick={createNewChat}
-            data-testid="new-chat-btn"
-            className="w-full flex items-center gap-3 px-4 py-3 bg-[#1a1a2e] hover:bg-[#252545] border border-white/10 rounded-xl transition-all text-white font-manrope text-base"
-          >
-            <Plus size={20} />
-            <span>Conversație nouă</span>
+          <button onClick={createNewChat} data-testid="new-chat-btn" className="w-full flex items-center gap-3 px-4 py-3 bg-[#1a1a2e] hover:bg-[#252545] border border-white/10 rounded-xl transition-all text-white font-manrope text-base">
+            <Plus size={20} /><span>Conversatie noua</span>
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-2" data-testid="chat-history-list">
           {chats.map(chat => (
-            <div
-              key={chat.id}
-              onClick={() => { setActiveChatId(chat.id); setSidebarOpen(false); }}
-              className={`group flex items-center gap-3 px-3 py-3 rounded-lg cursor-pointer transition-all mb-1 ${
-                chat.id === activeChatId ? 'bg-white/10' : 'hover:bg-white/5'
-              }`}
-            >
+            <div key={chat.id} onClick={() => { setActiveChatId(chat.id); setSidebarOpen(false); }}
+              className={`group flex items-center gap-3 px-3 py-3 rounded-lg cursor-pointer transition-all mb-1 ${chat.id === activeChatId ? 'bg-white/10' : 'hover:bg-white/5'}`}>
               <MessageSquare size={16} className="text-[#a0a0b0] flex-shrink-0" />
               <span className="flex-1 truncate text-sm text-[#c0c0d0]">{chat.title}</span>
-              <button
-                onClick={(e) => { e.stopPropagation(); deleteChat(chat.id); }}
-                className="opacity-0 group-hover:opacity-100 p-1 hover:bg-white/10 rounded"
-                data-testid={`delete-chat-${chat.id}`}
-              >
+              <button onClick={(e) => { e.stopPropagation(); deleteChat(chat.id); }} className="opacity-0 group-hover:opacity-100 p-1 hover:bg-white/10 rounded" data-testid={`delete-chat-${chat.id}`}>
                 <Trash2 size={14} className="text-[#808090]" />
               </button>
             </div>
           ))}
         </div>
 
-        <div className="p-3 border-t border-white/10">
-          <button
-            onClick={() => { setTempApiKey(apiKey); setShowSettings(true); setSidebarOpen(false); }}
-            data-testid="settings-btn"
-            className="w-full flex items-center gap-3 px-4 py-3 hover:bg-white/5 rounded-lg transition-all text-[#c0c0d0] text-base"
-          >
-            <Settings size={20} />
-            <span>Setări</span>
-            {apiKey && <Check size={16} className="ml-auto text-[#00ff66]" />}
+        <div className="p-3 border-t border-white/10 space-y-1">
+          {installPrompt && (
+            <button onClick={installApp} data-testid="install-btn" className="w-full flex items-center gap-3 px-4 py-3 hover:bg-white/5 rounded-lg transition-all text-[#0055FF] text-sm font-semibold">
+              <Download size={18} /><span>Instaleaza aplicatia</span>
+            </button>
+          )}
+          <button onClick={() => { setShowSettings(true); setSidebarOpen(false); }} data-testid="settings-btn" className="w-full flex items-center gap-3 px-4 py-3 hover:bg-white/5 rounded-lg transition-all text-[#c0c0d0] text-base">
+            <Settings size={20} /><span>Setari</span>
+            {hasAnyKey && <Check size={16} className="ml-auto text-[#00ff66]" />}
           </button>
         </div>
       </div>
 
-      {/* Main Chat Area */}
+      {/* Main Chat */}
       <div className="flex-1 flex flex-col h-screen relative">
-
-        {/* Header */}
         <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-[#0a0a0a]">
-          <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 hover:bg-white/10 rounded-lg transition-all md:hidden"
-            data-testid="toggle-sidebar-btn"
-          >
+          <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 hover:bg-white/10 rounded-lg md:hidden" data-testid="toggle-sidebar-btn">
             <Menu size={22} className="text-white" />
           </button>
           <img src={AXON_AVATAR} alt="Axon" className="w-9 h-9 rounded-full shadow-[0_0_12px_rgba(0,85,255,0.5)] object-cover" />
           <div>
             <h1 className="font-outfit font-bold text-lg text-white tracking-tight leading-tight">Axon AI</h1>
-            <p className="text-xs text-[#888]">Asistent AI personal</p>
+            <div className="flex items-center gap-2 text-xs text-[#666]">
+              {keys.gemini && <span className="flex items-center gap-1"><Zap size={10} className="text-[#4285f4]" />Gemini</span>}
+              {keys.openai && <span className="flex items-center gap-1"><MessageCircle size={10} className="text-[#10a37f]" />OpenAI</span>}
+              {!hasAnyKey && <span>Fara cheie API</span>}
+            </div>
           </div>
         </div>
 
-        {/* Messages */}
         <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 pb-40" data-testid="messages-container">
           <div className="max-w-3xl mx-auto space-y-5">
             {activeChat?.messages.map((msg, idx) => (
-              <div key={idx} data-testid={`message-${idx}`}
-                className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
+              <div key={idx} data-testid={`message-${idx}`} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 {msg.role === 'assistant' && (
-                  <img src={AXON_AVATAR} alt="Axon"
-                    className="w-8 h-8 rounded-full shadow-[0_0_8px_rgba(0,85,255,0.5)] object-cover flex-shrink-0 mt-1"
-                  />
+                  <img src={AXON_AVATAR} alt="Axon" className="w-8 h-8 rounded-full shadow-[0_0_8px_rgba(0,85,255,0.5)] object-cover flex-shrink-0 mt-1" />
                 )}
-                <div className={
-                  msg.role === 'user'
-                    ? 'bg-[#1a3a6a] border border-[#2a5aaa]/40 rounded-2xl rounded-tr-sm px-4 py-3 max-w-[85%]'
-                    : 'flex-1 max-w-full'
-                }>
+                <div className={msg.role === 'user' ? 'bg-[#1a3a6a] border border-[#2a5aaa]/40 rounded-2xl rounded-tr-sm px-4 py-3 max-w-[85%]' : 'flex-1 max-w-full'}>
                   {msg.role === 'user' ? (
                     <p className="text-white text-[15px] leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                   ) : (
-                    <div className="text-[#e8e8f0] text-[15px] leading-[1.7]">
-                      {renderMarkdown(msg.content)}
+                    <div>
+                      <div className="text-[#e8e8f0] text-[15px] leading-[1.7]">{renderMarkdown(msg.content)}</div>
+                      {msg.provider && (
+                        <div className="flex items-center gap-1.5 mt-2 text-[11px] text-[#555]">
+                          <ProviderIcon provider={msg.provider} />
+                          <span>{msg.model}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
                 {msg.role === 'user' && (
-                  <div className="w-8 h-8 rounded-full bg-[#0055FF]/40 flex items-center justify-center text-white font-bold text-xs flex-shrink-0 mt-1">
-                    Tu
-                  </div>
+                  <div className="w-8 h-8 rounded-full bg-[#0055FF]/40 flex items-center justify-center text-white font-bold text-xs flex-shrink-0 mt-1">Tu</div>
                 )}
               </div>
             ))}
-
             {isLoading && (
               <div className="flex gap-3" data-testid="typing-indicator">
                 <img src={AXON_AVATAR} alt="Axon" className="w-8 h-8 rounded-full shadow-[0_0_8px_rgba(0,85,255,0.5)] object-cover flex-shrink-0" />
@@ -287,96 +282,101 @@ function App() {
           </div>
         </div>
 
-        {/* Input Area - fixed at bottom */}
         <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-[#0a0a0a] via-[#0a0a0a]/95 to-transparent pt-4 pb-4 px-3 sm:px-6">
           <div className="max-w-3xl mx-auto">
             <div className="bg-[#151520] border border-white/15 rounded-2xl flex items-end p-2 shadow-[0_0_30px_rgba(0,85,255,0.08)]">
-              <textarea
-                ref={inputRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyPress={handleKeyPress}
-                placeholder="Scrie un mesaj..."
-                disabled={isLoading}
-                data-testid="chat-input"
+              <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyPress={handleKeyPress}
+                placeholder={hasAnyKey ? "Scrie un mesaj..." : "Configureaza o cheie API din Setari..."}
+                disabled={isLoading} data-testid="chat-input"
                 className="flex-1 bg-transparent text-white text-[16px] placeholder-[#555] resize-none px-3 py-2.5 outline-none min-h-[44px] max-h-[160px] font-manrope"
-                rows={1}
-                onInput={(e) => {
-                  e.target.style.height = 'auto';
-                  e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px';
-                }}
-              />
-              <button
-                onClick={sendMessage}
-                disabled={isLoading || !input.trim()}
-                data-testid="send-message-btn"
-                className="p-3 bg-[#0055FF] hover:bg-[#0044CC] disabled:opacity-40 disabled:cursor-not-allowed rounded-xl transition-all"
-              >
+                rows={1} onInput={(e) => { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px'; }} />
+              <button onClick={sendMessage} disabled={isLoading || !input.trim()} data-testid="send-message-btn"
+                className="p-3 bg-[#0055FF] hover:bg-[#0044CC] disabled:opacity-40 rounded-xl transition-all">
                 {isLoading ? <Loader2 size={20} className="animate-spin text-white" /> : <Send size={20} className="text-white" />}
               </button>
             </div>
-            <p className="text-center text-[11px] text-[#555] mt-2">
-              Axon poate face greșeli. Verifică informațiile importante.
-            </p>
+            <p className="text-center text-[11px] text-[#444] mt-2">Axon poate face greseli. Verifica informatiile importante.</p>
           </div>
         </div>
       </div>
 
       {/* Settings Modal */}
       {showSettings && (
-        <div
-          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-          data-testid="settings-modal"
-          onClick={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}
-        >
-          <div className="bg-[#111118] border border-white/15 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4" data-testid="settings-modal"
+          onClick={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
+          <div className="bg-[#111118] border border-white/15 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between p-5 border-b border-white/10">
-              <h2 className="font-outfit font-bold text-xl text-white">Setări</h2>
-              <button onClick={() => setShowSettings(false)} className="p-2 hover:bg-white/10 rounded-lg transition-all">
-                <X size={22} className="text-white" />
-              </button>
+              <h2 className="font-outfit font-bold text-xl text-white">Setari</h2>
+              <button onClick={() => setShowSettings(false)} className="p-2 hover:bg-white/10 rounded-lg"><X size={22} className="text-white" /></button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-5 overflow-y-auto">
+              {/* Active keys */}
               <div>
-                <label className="block text-base text-[#c0c0d0] mb-2 font-semibold">Cheie API Gemini</label>
-                <p className="text-sm text-[#888] mb-3">
-                  Obține gratuit de la{' '}
-                  <a href="https://aistudio.google.com" target="_blank" rel="noopener noreferrer" className="text-[#0055FF] underline">
-                    aistudio.google.com
-                  </a>
-                </p>
-                <input
-                  type="password"
-                  value={tempApiKey}
-                  onChange={(e) => { setTempApiKey(e.target.value); setKeyStatus({ testing: false, valid: null, error: '' }); }}
-                  placeholder="AIzaSy..."
-                  data-testid="api-key-input"
-                  className="w-full bg-[#1a1a2e] border border-white/15 text-white text-base rounded-xl px-4 py-3.5 outline-none focus:ring-2 focus:ring-[#0055FF] transition-all"
-                />
+                <h3 className="text-sm font-semibold text-[#aaa] mb-3 uppercase tracking-wider">Chei active</h3>
+                {!hasAnyKey && <p className="text-sm text-[#666]">Nicio cheie adaugata. Lipeste o cheie mai jos.</p>}
+
+                {keys.gemini && (
+                  <div className="flex items-center gap-3 bg-[#1a1a2e] border border-white/10 rounded-xl px-4 py-3 mb-2">
+                    <Zap size={18} className="text-[#4285f4]" />
+                    <div className="flex-1">
+                      <p className="text-sm text-white font-semibold">Gemini</p>
+                      <p className="text-xs text-[#666]">AIzaSy...{keys.gemini.slice(-6)}</p>
+                    </div>
+                    <button onClick={() => removeKey('gemini')} className="p-1.5 hover:bg-white/10 rounded-lg" data-testid="remove-gemini-key">
+                      <Trash2 size={14} className="text-[#ff4466]" />
+                    </button>
+                  </div>
+                )}
+
+                {keys.openai && (
+                  <div className="flex items-center gap-3 bg-[#1a1a2e] border border-white/10 rounded-xl px-4 py-3 mb-2">
+                    <MessageCircle size={18} className="text-[#10a37f]" />
+                    <div className="flex-1">
+                      <p className="text-sm text-white font-semibold">OpenAI</p>
+                      <p className="text-xs text-[#666]">sk-...{keys.openai.slice(-6)}</p>
+                    </div>
+                    <button onClick={() => removeKey('openai')} className="p-1.5 hover:bg-white/10 rounded-lg" data-testid="remove-openai-key">
+                      <Trash2 size={14} className="text-[#ff4466]" />
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {keyStatus.error && (
-                <p className="text-sm text-[#ff4466] font-medium">{keyStatus.error}</p>
-              )}
-              {keyStatus.valid && (
-                <p className="text-sm text-[#00ff66] flex items-center gap-2 font-medium">
-                  <Check size={18} /> Cheie validă! Se salvează...
+              {/* Add key */}
+              <div>
+                <h3 className="text-sm font-semibold text-[#aaa] mb-2 uppercase tracking-wider">Adauga cheie</h3>
+                <p className="text-xs text-[#666] mb-3">Lipeste orice cheie — Axon o detecteaza automat.
+                  {' '}<a href="https://aistudio.google.com" target="_blank" rel="noopener noreferrer" className="text-[#0055FF] underline">Gemini (gratuit)</a>
+                  {' '}sau{' '}<a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" className="text-[#0055FF] underline">OpenAI</a>
                 </p>
-              )}
-
-              <button
-                onClick={testApiKey}
-                disabled={!tempApiKey.trim() || keyStatus.testing}
-                data-testid="save-api-key-btn"
-                className="w-full py-3.5 bg-[#0055FF] hover:bg-[#0044CC] disabled:opacity-40 rounded-xl font-semibold text-white text-base transition-all flex items-center justify-center gap-2"
-              >
-                {keyStatus.testing ? (
-                  <><Loader2 size={18} className="animate-spin" /> Se verifică...</>
-                ) : (
-                  'Salvează și testează'
+                <div className="flex gap-2">
+                  <input type="text" value={newKeyInput}
+                    onChange={(e) => { setNewKeyInput(e.target.value); setKeyTestStatus({ testing: false, msg: '', ok: null }); }}
+                    placeholder="AIzaSy... sau sk-..."
+                    data-testid="api-key-input"
+                    className="flex-1 bg-[#1a1a2e] border border-white/15 text-white text-base rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-[#0055FF]" />
+                  <button onClick={addKey} disabled={!newKeyInput.trim() || keyTestStatus.testing} data-testid="save-api-key-btn"
+                    className="px-5 py-3 bg-[#0055FF] hover:bg-[#0044CC] disabled:opacity-40 rounded-xl font-semibold text-white transition-all flex items-center gap-2">
+                    {keyTestStatus.testing ? <Loader2 size={18} className="animate-spin" /> : <Key size={18} />}
+                  </button>
+                </div>
+                {newKeyInput.trim() && !keyTestStatus.testing && !keyTestStatus.msg && (
+                  <p className="text-xs text-[#888] mt-2 flex items-center gap-1.5">
+                    Detectat: <strong className="text-white">{detectKeyType(newKeyInput).label}</strong>
+                  </p>
                 )}
-              </button>
+                {keyTestStatus.msg && (
+                  <p className={`text-sm mt-2 flex items-center gap-1.5 ${keyTestStatus.ok ? 'text-[#00ff66]' : keyTestStatus.ok === false ? 'text-[#ff4466]' : 'text-[#888]'}`}>
+                    {keyTestStatus.ok ? <Check size={14} /> : keyTestStatus.ok === false ? <AlertCircle size={14} /> : <Loader2 size={14} className="animate-spin" />}
+                    {keyTestStatus.msg}
+                  </p>
+                )}
+              </div>
+
+              <div className="text-xs text-[#444] bg-[#0a0a12] rounded-xl p-3 border border-white/5">
+                Cheile sunt stocate doar local in browserul tau. Axon nu le trimite pe niciun server propriu.
+              </div>
             </div>
           </div>
         </div>
