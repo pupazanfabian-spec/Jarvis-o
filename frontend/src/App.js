@@ -3,7 +3,7 @@ import { Settings, Send, Plus, MessageSquare, Trash2, X, Check, Loader2, Menu, K
 import axios from 'axios';
 import './App.css';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || '';
 const AXON_AVATAR = "https://images.unsplash.com/photo-1750096319146-6310519b5af2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzJ8MHwxfHNlYXJjaHwxfHxyb2JvdCUyMGV5ZSUyMGdsb3dpbmd8ZW58MHx8fHwxNzc2MTk0MTM1fDA&ixlib=rb-4.1.0&q=85&w=64&h=64";
 
 const WELCOME_MSG = {
