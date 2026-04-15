@@ -1,10 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Settings, Send, Plus, MessageSquare, Trash2, X, Check, Loader2, Menu, Key, Zap, MessageCircle, Download, AlertCircle } from 'lucide-react';
-import axios from 'axios';
 import './App.css';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || '';
 const AXON_AVATAR = "https://images.unsplash.com/photo-1750096319146-6310519b5af2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzJ8MHwxfHNlYXJjaHwxfHxyb2JvdCUyMGV5ZSUyMGdsb3dpbmd8ZW58MHx8fHwxNzc2MTk0MTM1fDA&ixlib=rb-4.1.0&q=85&w=64&h=64";
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"];
+const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+
+const SYSTEM_PROMPT = `Ești Axon, asistent AI personal și expert în programare.
+REGULI: (1) Execuți comenzile direct, fără introducere.
+(2) Fără "Bineînțeles!", "Cu plăcere!", "Desigur!".
+(3) Răspunzi în română.
+(4) Cod cerut = cod complet, funcțional, cu exemple.
+(5) Rezultatul direct, nu procesul.
+(6) Ești expert în toate domeniile.`;
 
 const WELCOME_MSG = {
   role: 'assistant',
@@ -15,27 +24,102 @@ const WELCOME_MSG = {
 - Scriu și explic cod în orice limbaj
 - Redactez texte, emailuri, articole
 - Analizez și rezum informații
-- Ofer sfaturi și recomandări
 
-**Configurează cheile API** din Setări pentru a începe. Suport:
+**Configurează cheile API** din Setări pentru a începe:
 - **Gemini** (gratuit) — chei AIzaSy...
-- **OpenAI** — chei sk-...
-
-Poți adăuga mai multe chei — Axon le detectează automat!`
+- **OpenAI** — chei sk-...`
 };
 
-// --- Helpers ---
-function detectKeyType(key) {
-  const k = key.trim();
-  if (k.startsWith('AIzaSy')) return { provider: 'gemini', label: 'Gemini', icon: 'zap' };
-  if (k.startsWith('sk-')) return { provider: 'openai', label: 'OpenAI', icon: 'message-circle' };
-  return { provider: 'unknown', label: 'Necunoscut', icon: 'key' };
+// --- Direct API calls (no backend needed) ---
+async function callGemini(message, history, key) {
+  const contents = [];
+  for (const msg of history.slice(-20)) {
+    contents.push({ role: msg.role === 'assistant' ? 'model' : 'user', parts: [{ text: msg.content }] });
+  }
+  contents.push({ role: 'user', parts: [{ text: message }] });
+
+  const body = {
+    contents,
+    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    generationConfig: { temperature: 0.7, maxOutputTokens: 2048, topP: 0.9 },
+    safetySettings: [
+      { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+      { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+      { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+      { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+    ]
+  };
+
+  for (const model of GEMINI_MODELS) {
+    try {
+      const resp = await fetch(`${GEMINI_BASE}/${model}:generateContent?key=${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+      const data = await resp.json();
+      if (resp.ok && data.candidates) {
+        return { text: data.candidates[0].content.parts[0].text.trim(), model, provider: 'gemini' };
+      }
+      const err = data.error?.message || '';
+      if (err.includes('API_KEY_INVALID')) throw new Error('Cheie Gemini invalida');
+      if (['not found', '404', 'deprecated', 'quota'].some(x => err.toLowerCase().includes(x))) continue;
+    } catch (e) { if (e.message.includes('invalida')) throw e; }
+  }
+  return null;
 }
 
-function loadKeys() {
-  try { return JSON.parse(localStorage.getItem('axon_keys') || '{}'); }
-  catch { return {}; }
+async function callOpenAI(message, history, key) {
+  const messages = [{ role: 'system', content: SYSTEM_PROMPT }];
+  for (const msg of history.slice(-20)) messages.push({ role: msg.role, content: msg.content });
+  messages.push({ role: 'user', content: message });
+
+  try {
+    const resp = await fetch(OPENAI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
+      body: JSON.stringify({ model: 'gpt-4o', messages, max_tokens: 2048, temperature: 0.7 })
+    });
+    const data = await resp.json();
+    if (resp.ok) return { text: data.choices[0].message.content.trim(), model: 'gpt-4o', provider: 'openai' };
+    if (resp.status === 401) throw new Error('Cheie OpenAI invalida');
+  } catch (e) { if (e.message.includes('invalida')) throw e; }
+  return null;
 }
+
+async function testKey(key, provider) {
+  if (provider === 'gemini') {
+    try {
+      const resp = await fetch(`${GEMINI_BASE}/gemini-2.5-flash:generateContent?key=${key}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: 'Say: ok' }] }] })
+      });
+      const data = await resp.json();
+      if (resp.ok && data.candidates) return { valid: true, model: 'gemini-2.5-flash' };
+      return { valid: false, error: data.error?.message?.includes('API_KEY_INVALID') ? 'Cheie invalida' : 'Eroare Gemini' };
+    } catch { return { valid: false, error: 'Eroare conexiune' }; }
+  }
+  if (provider === 'openai') {
+    try {
+      const resp = await fetch(OPENAI_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
+        body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'Say: ok' }], max_tokens: 5 })
+      });
+      if (resp.ok) return { valid: true, model: 'gpt-4o-mini' };
+      if (resp.status === 401) return { valid: false, error: 'Cheie invalida' };
+      return { valid: false, error: 'Eroare OpenAI' };
+    } catch { return { valid: false, error: 'Eroare conexiune' }; }
+  }
+  return { valid: false, error: 'Tip necunoscut' };
+}
+
+function detectKeyType(key) {
+  const k = key.trim();
+  if (k.startsWith('AIzaSy')) return { provider: 'gemini', label: 'Gemini' };
+  if (k.startsWith('sk-')) return { provider: 'openai', label: 'OpenAI' };
+  return { provider: 'unknown', label: 'Necunoscut' };
+}
+
+function loadKeys() { try { return JSON.parse(localStorage.getItem('axon_keys') || '{}'); } catch { return {}; } }
 function saveKeys(keys) { localStorage.setItem('axon_keys', JSON.stringify(keys)); }
 
 // --- App ---
@@ -64,28 +148,20 @@ function App() {
 
   useEffect(() => { localStorage.setItem('axon_chats', JSON.stringify(chats)); }, [chats]);
   useEffect(() => { localStorage.setItem('axon_active_chat', activeChatId?.toString() || ''); }, [activeChatId]);
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [activeChat?.messages]);
+  useEffect(() => { setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100); }, [chats]);
   useEffect(() => { if (!isLoading) inputRef.current?.focus(); }, [isLoading, activeChatId]);
 
-  // PWA install prompt
   useEffect(() => {
     const handler = (e) => { e.preventDefault(); setInstallPrompt(e); };
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  const installApp = async () => {
-    if (!installPrompt) return;
-    installPrompt.prompt();
-    await installPrompt.userChoice;
-    setInstallPrompt(null);
-  };
+  const installApp = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null); };
 
   const createNewChat = () => {
     const nc = { id: Date.now(), title: 'Conversatie noua', messages: [WELCOME_MSG] };
-    setChats(prev => [nc, ...prev]);
-    setActiveChatId(nc.id);
-    setSidebarOpen(false);
+    setChats(prev => [nc, ...prev]); setActiveChatId(nc.id); setSidebarOpen(false);
   };
 
   const deleteChat = (id) => {
@@ -100,29 +176,28 @@ function App() {
 
     const userMsg = { role: 'user', content: input.trim() };
     const isFirst = !activeChat.messages.some(m => m.role === 'user');
+    const newMessages = [...activeChat.messages, userMsg];
 
-    setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...c.messages, userMsg] } : c));
-    if (isFirst) {
-      const title = input.trim().slice(0, 30) + (input.trim().length > 30 ? '...' : '');
-      setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, title } : c));
-    }
-
+    // Update chats with user message immediately
+    setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: newMessages, title: isFirst ? input.trim().slice(0, 30) + (input.trim().length > 30 ? '...' : '') : c.title } : c));
     setInput('');
     setIsLoading(true);
 
     try {
-      const resp = await axios.post(`${BACKEND_URL}/api/chat`, {
-        message: userMsg.content,
-        history: activeChat.messages.filter(m => !(m.role === 'assistant' && m.content.includes('Salut! Sunt **Axon**'))),
-        gemini_key: keys.gemini || null,
-        openai_key: keys.openai || null,
-        provider: "auto"
-      });
-      const aiMsg = { role: 'assistant', content: resp.data.response, provider: resp.data.provider, model: resp.data.model };
-      setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...c.messages, aiMsg] } : c));
+      let result = null;
+      const history = newMessages.filter(m => !(m.role === 'assistant' && m.content.includes('Salut! Sunt **Axon**')));
+
+      if (keys.gemini) result = await callGemini(userMsg.content, history, keys.gemini);
+      if (!result && keys.openai) result = await callOpenAI(userMsg.content, history, keys.openai);
+
+      const aiMsg = result
+        ? { role: 'assistant', content: result.text, provider: result.provider, model: result.model }
+        : { role: 'assistant', content: 'Eroare: Nu am primit raspuns. Cheia API poate fi invalida sau a depasit limita zilnica. Incearca din nou.' };
+
+      setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...newMessages, aiMsg] } : c));
     } catch (err) {
-      const errMsg = err.response?.data?.detail || 'Eroare de conexiune.';
-      setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...c.messages, { role: 'assistant', content: `Eroare: ${errMsg}` }] } : c));
+      const errMsg = { role: 'assistant', content: `Eroare: ${err.message || 'Problema de conexiune.'}` };
+      setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...newMessages, errMsg] } : c));
     } finally {
       setIsLoading(false);
     }
@@ -132,38 +207,21 @@ function App() {
     const key = newKeyInput.trim();
     if (!key) return;
     const detected = detectKeyType(key);
-    if (detected.provider === 'unknown') {
-      setKeyTestStatus({ testing: false, msg: 'Cheie necunoscuta. Suportam Gemini (AIzaSy...) si OpenAI (sk-...)', ok: false });
-      return;
-    }
-
-    setKeyTestStatus({ testing: true, msg: `Se verifica cheia ${detected.label}...`, ok: null });
-    try {
-      const resp = await axios.post(`${BACKEND_URL}/api/test-key`, { key, provider: detected.provider });
-      if (resp.data.valid) {
-        const newKeys = { ...keys, [detected.provider]: key };
-        setKeys(newKeys);
-        saveKeys(newKeys);
-        setNewKeyInput('');
-        setKeyTestStatus({ testing: false, msg: `${detected.label} activat! (${resp.data.model})`, ok: true });
-      } else {
-        setKeyTestStatus({ testing: false, msg: resp.data.error, ok: false });
-      }
-    } catch {
-      setKeyTestStatus({ testing: false, msg: 'Eroare de conexiune', ok: false });
+    if (detected.provider === 'unknown') { setKeyTestStatus({ testing: false, msg: 'Cheie necunoscuta. Suportam Gemini (AIzaSy...) si OpenAI (sk-...)', ok: false }); return; }
+    setKeyTestStatus({ testing: true, msg: `Se verifica ${detected.label}...`, ok: null });
+    const result = await testKey(key, detected.provider);
+    if (result.valid) {
+      const newKeys = { ...keys, [detected.provider]: key };
+      setKeys(newKeys); saveKeys(newKeys); setNewKeyInput('');
+      setKeyTestStatus({ testing: false, msg: `${detected.label} activat! (${result.model})`, ok: true });
+    } else {
+      setKeyTestStatus({ testing: false, msg: result.error, ok: false });
     }
   };
 
-  const removeKey = (provider) => {
-    const newKeys = { ...keys };
-    delete newKeys[provider];
-    setKeys(newKeys);
-    saveKeys(newKeys);
-  };
+  const removeKey = (provider) => { const nk = { ...keys }; delete nk[provider]; setKeys(nk); saveKeys(nk); };
 
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
-  };
+  const handleKeyPress = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } };
 
   const renderMarkdown = (text) => {
     let html = text
@@ -180,24 +238,26 @@ function App() {
     return <div className="markdown-content" dangerouslySetInnerHTML={{ __html: html }} />;
   };
 
-  const ProviderIcon = ({ provider }) => {
-    if (provider === 'gemini') return <Zap size={12} className="text-[#4285f4]" />;
-    if (provider === 'openai') return <MessageCircle size={12} className="text-[#10a37f]" />;
-    return null;
+  const ProviderBadge = ({ provider, model }) => {
+    if (!provider) return null;
+    return (
+      <span className="inline-flex items-center gap-1 mt-2 text-[11px] text-[#555]">
+        {provider === 'gemini' ? <Zap size={10} className="text-[#4285f4]" /> : <MessageCircle size={10} className="text-[#10a37f]" />}
+        {model}
+      </span>
+    );
   };
 
   return (
     <div className="flex h-screen bg-[#0a0a0a]" data-testid="app-container">
       {sidebarOpen && <div className="fixed inset-0 bg-black/60 z-30 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
-      {/* Sidebar */}
       <div className={`fixed md:relative z-40 h-screen bg-[#0a0a0a] border-r border-white/10 flex flex-col transition-transform duration-300 w-[280px] ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
         <div className="p-3 border-b border-white/10">
-          <button onClick={createNewChat} data-testid="new-chat-btn" className="w-full flex items-center gap-3 px-4 py-3 bg-[#1a1a2e] hover:bg-[#252545] border border-white/10 rounded-xl transition-all text-white font-manrope text-base">
+          <button onClick={createNewChat} data-testid="new-chat-btn" className="w-full flex items-center gap-3 px-4 py-3 bg-[#1a1a2e] hover:bg-[#252545] border border-white/10 rounded-xl transition-all text-white text-base">
             <Plus size={20} /><span>Conversatie noua</span>
           </button>
         </div>
-
         <div className="flex-1 overflow-y-auto p-2" data-testid="chat-history-list">
           {chats.map(chat => (
             <div key={chat.id} onClick={() => { setActiveChatId(chat.id); setSidebarOpen(false); }}
@@ -210,7 +270,6 @@ function App() {
             </div>
           ))}
         </div>
-
         <div className="p-3 border-t border-white/10 space-y-1">
           {installPrompt && (
             <button onClick={installApp} data-testid="install-btn" className="w-full flex items-center gap-3 px-4 py-3 hover:bg-white/5 rounded-lg transition-all text-[#0055FF] text-sm font-semibold">
@@ -224,7 +283,6 @@ function App() {
         </div>
       </div>
 
-      {/* Main Chat */}
       <div className="flex-1 flex flex-col h-screen relative">
         <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-[#0a0a0a]">
           <button onClick={() => setSidebarOpen(!sidebarOpen)} className="p-2 hover:bg-white/10 rounded-lg md:hidden" data-testid="toggle-sidebar-btn">
@@ -245,27 +303,18 @@ function App() {
           <div className="max-w-3xl mx-auto space-y-5">
             {activeChat?.messages.map((msg, idx) => (
               <div key={idx} data-testid={`message-${idx}`} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                {msg.role === 'assistant' && (
-                  <img src={AXON_AVATAR} alt="Axon" className="w-8 h-8 rounded-full shadow-[0_0_8px_rgba(0,85,255,0.5)] object-cover flex-shrink-0 mt-1" />
-                )}
+                {msg.role === 'assistant' && <img src={AXON_AVATAR} alt="Axon" className="w-8 h-8 rounded-full shadow-[0_0_8px_rgba(0,85,255,0.5)] object-cover flex-shrink-0 mt-1" />}
                 <div className={msg.role === 'user' ? 'bg-[#1a3a6a] border border-[#2a5aaa]/40 rounded-2xl rounded-tr-sm px-4 py-3 max-w-[85%]' : 'flex-1 max-w-full'}>
                   {msg.role === 'user' ? (
                     <p className="text-white text-[15px] leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                   ) : (
                     <div>
                       <div className="text-[#e8e8f0] text-[15px] leading-[1.7]">{renderMarkdown(msg.content)}</div>
-                      {msg.provider && (
-                        <div className="flex items-center gap-1.5 mt-2 text-[11px] text-[#555]">
-                          <ProviderIcon provider={msg.provider} />
-                          <span>{msg.model}</span>
-                        </div>
-                      )}
+                      <ProviderBadge provider={msg.provider} model={msg.model} />
                     </div>
                   )}
                 </div>
-                {msg.role === 'user' && (
-                  <div className="w-8 h-8 rounded-full bg-[#0055FF]/40 flex items-center justify-center text-white font-bold text-xs flex-shrink-0 mt-1">Tu</div>
-                )}
+                {msg.role === 'user' && <div className="w-8 h-8 rounded-full bg-[#0055FF]/40 flex items-center justify-center text-white font-bold text-xs flex-shrink-0 mt-1">Tu</div>}
               </div>
             ))}
             {isLoading && (
@@ -300,7 +349,6 @@ function App() {
         </div>
       </div>
 
-      {/* Settings Modal */}
       {showSettings && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4" data-testid="settings-modal"
           onClick={(e) => { if (e.target === e.currentTarget) setShowSettings(false); }}>
@@ -309,52 +357,34 @@ function App() {
               <h2 className="font-outfit font-bold text-xl text-white">Setari</h2>
               <button onClick={() => setShowSettings(false)} className="p-2 hover:bg-white/10 rounded-lg"><X size={22} className="text-white" /></button>
             </div>
-
             <div className="p-5 space-y-5 overflow-y-auto">
-              {/* Active keys */}
               <div>
                 <h3 className="text-sm font-semibold text-[#aaa] mb-3 uppercase tracking-wider">Chei active</h3>
-                {!hasAnyKey && <p className="text-sm text-[#666]">Nicio cheie adaugata. Lipeste o cheie mai jos.</p>}
-
+                {!hasAnyKey && <p className="text-sm text-[#666]">Nicio cheie adaugata.</p>}
                 {keys.gemini && (
                   <div className="flex items-center gap-3 bg-[#1a1a2e] border border-white/10 rounded-xl px-4 py-3 mb-2">
                     <Zap size={18} className="text-[#4285f4]" />
-                    <div className="flex-1">
-                      <p className="text-sm text-white font-semibold">Gemini</p>
-                      <p className="text-xs text-[#666]">AIzaSy...{keys.gemini.slice(-6)}</p>
-                    </div>
-                    <button onClick={() => removeKey('gemini')} className="p-1.5 hover:bg-white/10 rounded-lg" data-testid="remove-gemini-key">
-                      <Trash2 size={14} className="text-[#ff4466]" />
-                    </button>
+                    <div className="flex-1"><p className="text-sm text-white font-semibold">Gemini</p><p className="text-xs text-[#666]">AIzaSy...{keys.gemini.slice(-6)}</p></div>
+                    <button onClick={() => removeKey('gemini')} className="p-1.5 hover:bg-white/10 rounded-lg" data-testid="remove-gemini-key"><Trash2 size={14} className="text-[#ff4466]" /></button>
                   </div>
                 )}
-
                 {keys.openai && (
                   <div className="flex items-center gap-3 bg-[#1a1a2e] border border-white/10 rounded-xl px-4 py-3 mb-2">
                     <MessageCircle size={18} className="text-[#10a37f]" />
-                    <div className="flex-1">
-                      <p className="text-sm text-white font-semibold">OpenAI</p>
-                      <p className="text-xs text-[#666]">sk-...{keys.openai.slice(-6)}</p>
-                    </div>
-                    <button onClick={() => removeKey('openai')} className="p-1.5 hover:bg-white/10 rounded-lg" data-testid="remove-openai-key">
-                      <Trash2 size={14} className="text-[#ff4466]" />
-                    </button>
+                    <div className="flex-1"><p className="text-sm text-white font-semibold">OpenAI</p><p className="text-xs text-[#666]">sk-...{keys.openai.slice(-6)}</p></div>
+                    <button onClick={() => removeKey('openai')} className="p-1.5 hover:bg-white/10 rounded-lg" data-testid="remove-openai-key"><Trash2 size={14} className="text-[#ff4466]" /></button>
                   </div>
                 )}
               </div>
-
-              {/* Add key */}
               <div>
                 <h3 className="text-sm font-semibold text-[#aaa] mb-2 uppercase tracking-wider">Adauga cheie</h3>
-                <p className="text-xs text-[#666] mb-3">Lipeste orice cheie — Axon o detecteaza automat.
+                <p className="text-xs text-[#666] mb-3">Lipeste orice cheie — detectare automata.
                   {' '}<a href="https://aistudio.google.com" target="_blank" rel="noopener noreferrer" className="text-[#0055FF] underline">Gemini (gratuit)</a>
                   {' '}sau{' '}<a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" className="text-[#0055FF] underline">OpenAI</a>
                 </p>
                 <div className="flex gap-2">
-                  <input type="text" value={newKeyInput}
-                    onChange={(e) => { setNewKeyInput(e.target.value); setKeyTestStatus({ testing: false, msg: '', ok: null }); }}
-                    placeholder="AIzaSy... sau sk-..."
-                    data-testid="api-key-input"
+                  <input type="text" value={newKeyInput} onChange={(e) => { setNewKeyInput(e.target.value); setKeyTestStatus({ testing: false, msg: '', ok: null }); }}
+                    placeholder="AIzaSy... sau sk-..." data-testid="api-key-input"
                     className="flex-1 bg-[#1a1a2e] border border-white/15 text-white text-base rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-[#0055FF]" />
                   <button onClick={addKey} disabled={!newKeyInput.trim() || keyTestStatus.testing} data-testid="save-api-key-btn"
                     className="px-5 py-3 bg-[#0055FF] hover:bg-[#0044CC] disabled:opacity-40 rounded-xl font-semibold text-white transition-all flex items-center gap-2">
@@ -362,9 +392,7 @@ function App() {
                   </button>
                 </div>
                 {newKeyInput.trim() && !keyTestStatus.testing && !keyTestStatus.msg && (
-                  <p className="text-xs text-[#888] mt-2 flex items-center gap-1.5">
-                    Detectat: <strong className="text-white">{detectKeyType(newKeyInput).label}</strong>
-                  </p>
+                  <p className="text-xs text-[#888] mt-2">Detectat: <strong className="text-white">{detectKeyType(newKeyInput).label}</strong></p>
                 )}
                 {keyTestStatus.msg && (
                   <p className={`text-sm mt-2 flex items-center gap-1.5 ${keyTestStatus.ok ? 'text-[#00ff66]' : keyTestStatus.ok === false ? 'text-[#ff4466]' : 'text-[#888]'}`}>
@@ -373,9 +401,8 @@ function App() {
                   </p>
                 )}
               </div>
-
               <div className="text-xs text-[#444] bg-[#0a0a12] rounded-xl p-3 border border-white/5">
-                Cheile sunt stocate doar local in browserul tau. Axon nu le trimite pe niciun server propriu.
+                Cheile sunt stocate doar local in browserul tau. Nu sunt trimise pe niciun server.
               </div>
             </div>
           </div>
